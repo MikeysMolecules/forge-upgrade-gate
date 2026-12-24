@@ -1,0 +1,7 @@
+app:
+  id: ari:cloud:ecosystem::app/broken
+modules:
+  jira:issuePanel:
+    - key: panel
+permissions:
+  scopes: [read:jira-work, write:jira-work

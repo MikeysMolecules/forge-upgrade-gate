@@ -1,0 +1,9 @@
+[
+  {
+    "rule_id": "STORAGE_APP_ADDED",
+    "target": "permissions.scopes:storage:app",
+    "approved_by": "release-owner",
+    "until": "2027-01-31",
+    "reason": "Major version bump planned and communicated to customer admins"
+  }
+]

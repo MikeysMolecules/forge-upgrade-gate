@@ -1,0 +1,21 @@
+{
+  "key": "acme-connect-reports",
+  "name": "Acme Connect Reports",
+  "description": "Legacy Connect reporting app",
+  "baseUrl": "https://connect.acme-example.com",
+  "authentication": { "type": "jwt" },
+  "lifecycle": { "installed": "/installed", "enabled": "/enabled", "disabled": "/disabled" },
+  "enableLicensing": true,
+  "scopes": ["READ", "WRITE", "ADMIN", "ACT_AS_USER"],
+  "modules": {
+    "generalPages": [
+      { "key": "reports-page", "url": "/reports", "name": { "value": "Reports" }, "location": "system.top.navigation.bar" }
+    ],
+    "webhooks": [
+      { "event": "jira:issue_updated", "url": "/webhook/issue-updated" }
+    ],
+    "jiraIssueTabPanels": [
+      { "key": "issue-report-tab", "url": "/issue-tab", "name": { "value": "Report" } }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+app:
+  id: ari:cloud:ecosystem::app/5b2f0e3a-1111-4c1e-9a4e-000000000001
+  runtime:
+    name: nodejs24.x # runtime change is a minor version change
+modules:
+  jira:issuePanel:
+    - key: ship-gate-panel
+      resource: main
+      resolver:
+        function: resolver
+      title: Ship Gate (bug fixes)
+      icon: https://example.com/icon.png
+  function:
+    - key: resolver
+      handler: index.handler
+permissions:
+  scopes:
+    - read:jira-work
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - "https://api.example.com"
+      client:
+        - "https://api.example.com" # already in fetch.backend, so minor
+resources:
+  - key: main
+    path: static/panel/build

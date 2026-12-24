@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, "..");
+const bin = path.join(root, "bin", "forge-upgrade-gate.js");
+const fx = (n) => path.join(root, "fixtures", n);
+const NOW = ["--now", "2026-12-24"];
+
+function cli(...args) {
+  const r = spawnSync(process.execPath, [bin, ...args], { encoding: "utf8" });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+
+test("CLI clean minor upgrade exits 0 (positional manifest)", () => {
+  const r = cli(fx("minor-clean-next.yml"), "--prev", fx("minor-clean-prev.yml"), ...NOW);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /Status: CLEAN \(exit 0\)/);
+  assert.match(r.out, /elapsed_ms: \d/);
+  assert.equal(r.err, "");
+});
+
+test("CLI --manifest form works the same", () => {
+  const r = cli("--manifest", fx("minor-clean-next.yml"), "--prev", fx("minor-clean-prev.yml"), ...NOW);
+  assert.equal(r.code, 0);
+});
+
+test("CLI storage:app trap exits 2", () => {
+  const r = cli("--manifest", fx("storage-app-trap-next.yml"), "--prev", fx("storage-app-trap-prev.yml"), ...NOW);
+  assert.equal(r.code, 2);
+  assert.match(r.out, /STORAGE_APP_ADDED/);
+  assert.match(r.out, /100552/);
+});
+
+test("CLI scope and egress escalation exits 2", () => {
+  const r = cli("--manifest", fx("scope-and-egress-next.yml"), "--prev", fx("scope-and-egress-prev.yml"), ...NOW);
+  assert.equal(r.code, 2);
+  assert.match(r.out, /SCOPE_ELEVATED/);
+  assert.match(r.out, /EGRESS_WILDCARD_ADDED/);
+});
+
+test("CLI Connect EOS audit exits 2", () => {
+  const r = cli("--manifest", fx("connect-hybrid-manifest.yml"), "--connect", fx("connect-eos-descriptor.json"), ...NOW);
+  assert.equal(r.code, 2);
+  assert.match(r.out, /CONNECT_MODULE_UNMAPPED/);
+});
+
+test("CLI --format json is valid JSON with elapsed_ms and exit_code", () => {
+  for (const [args, code] of [
+    [[fx("minor-clean-next.yml"), "--prev", fx("minor-clean-prev.yml")], 0],
+    [[fx("storage-app-trap-next.yml"), "--prev", fx("storage-app-trap-prev.yml")], 2],
+  ]) {
+    const r = cli(...args, "--format", "json", ...NOW);
+    assert.equal(r.code, code);
+    const j = JSON.parse(r.out);
+    assert.equal(j.exit_code, code);
+    assert.equal(typeof j.elapsed_ms, "number");
+    assert.ok(j.elapsed_ms >= 0);
+    assert.equal(j.evaluated_on, "2026-12-24");
+  }
+});
+
+test("CLI --format md renders a Markdown report with elapsed_ms", () => {
+  const r = cli(fx("storage-app-trap-next.yml"), "--prev", fx("storage-app-trap-prev.yml"), "--format", "md", ...NOW);
+  assert.equal(r.code, 2);
+  assert.match(r.out, /^# Forge Upgrade & Manifest Readiness Gate/);
+  assert.match(r.out, /\*\*\[BLOCKER\] STORAGE_APP_ADDED\*\*/);
+  assert.match(r.out, /\| elapsed_ms \| [\d.]+ \|/);
+});
+
+test("CLI text format includes elapsed_ms", () => {
+  const r = cli(fx("connect-hybrid-manifest.yml"), "--connect", fx("connect-eos-descriptor.json"), "--format", "text", ...NOW);
+  assert.match(r.out, /elapsed_ms: [\d.]+/);
+});
+
+test("CLI malformed YAML exits 1 with a parse error", () => {
+  const r = cli("--manifest", fx("malformed.yml"), "--format", "json");
+  assert.equal(r.code, 1);
+  const j = JSON.parse(r.out);
+  assert.equal(j.exit_code, 1);
+  assert.match(j.error, /YAML parse error at line 7/);
+  assert.equal(typeof j.elapsed_ms, "number");
+});
+
+test("CLI usage errors exit 1", () => {
+  for (const args of [[], ["--bogus"], ["--manifest"], [fx("minor-clean-next.yml"), "--format", "xml"], ["--prev", fx("minor-clean-prev.yml")], [fx("does-not-exist.yml")], [fx("minor-clean-next.yml"), "--now", "yesterday"]]) {
+    const r = cli(...args);
+    assert.equal(r.code, 1, args.join(" "));
+  }
+});
+
+test("CLI invalid JSON descriptor or exceptions exits 1", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const bad = path.join(dir, "bad.json");
+  writeFileSync(bad, "{not json");
+  assert.equal(cli("--connect", bad).code, 1);
+  assert.equal(cli(fx("minor-clean-next.yml"), "--exceptions", bad).code, 1);
+});
+
+test("CLI exceptions: valid suppresses (exit 0), expired and missing approver fail (exit 2)", () => {
+  const args = [fx("storage-app-trap-next.yml"), "--prev", fx("storage-app-trap-prev.yml"), ...NOW, "--format", "json"];
+  const ok = cli(...args, "--exceptions", fx("exceptions-valid.json"));
+  assert.equal(ok.code, 0);
+  assert.equal(JSON.parse(ok.out).suppressed.length, 1);
+  const exp = cli(...args, "--exceptions", fx("exceptions-expired.json"));
+  assert.equal(exp.code, 2);
+  assert.ok(JSON.parse(exp.out).findings.some((f) => f.rule_id === "EXCEPTION_EXPIRED"));
+  const noApprover = cli(...args, "--exceptions", fx("exceptions-missing-approver.json"));
+  assert.equal(noApprover.code, 2);
+  assert.ok(JSON.parse(noApprover.out).findings.some((f) => f.rule_id === "EXCEPTION_INVALID"));
+});
+
+test("CLI --help exits 0", () => {
+  const r = cli("--help");
+  assert.equal(r.code, 0);
+  assert.match(r.out, /Usage: forge-upgrade-gate/);
+});

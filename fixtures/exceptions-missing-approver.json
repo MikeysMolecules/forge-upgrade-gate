@@ -1,0 +1,8 @@
+[
+  {
+    "rule_id": "STORAGE_APP_ADDED",
+    "target": "permissions.scopes:storage:app",
+    "until": "2027-01-31",
+    "reason": "No approver recorded"
+  }
+]

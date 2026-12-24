@@ -1,0 +1,9 @@
+[
+  {
+    "rule_id": "STORAGE_APP_ADDED",
+    "target": "permissions.scopes:storage:app",
+    "approved_by": "release-owner",
+    "until": "2026-12-01",
+    "reason": "Expired waiver"
+  }
+]

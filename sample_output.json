@@ -1,0 +1,677 @@
+{
+  "generated_by": "scripts/verify_all.sh",
+  "now": "2026-12-24",
+  "cases": {
+    "clean_minor_upgrade": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": true,
+        "connect_audit": false,
+        "manifest": true
+      },
+      "status": "clean",
+      "exit_code": 0,
+      "summary": {
+        "blockers": 0,
+        "review": 0,
+        "info": 0,
+        "suppressed": 0,
+        "major_version_admin_approval_risk": false,
+        "connect_eos_blocker": false
+      },
+      "scope_diff": {
+        "added": [],
+        "removed": [],
+        "elevated": [],
+        "unchanged": [
+          "read:jira-work",
+          "storage:app"
+        ]
+      },
+      "egress_diff": {
+        "added": [
+          {
+            "category": "fetch.client",
+            "address": "https://api.example.com",
+            "minor_exception": "fetch.client URL already present in fetch.backend"
+          }
+        ],
+        "removed": []
+      },
+      "content_diff": {
+        "added": []
+      },
+      "hybrid": {
+        "present": false,
+        "modules": []
+      },
+      "connect": null,
+      "findings": [],
+      "suppressed": [],
+      "exceptions": [],
+      "inputs": {
+        "manifest": "fixtures/minor-clean-next.yml",
+        "prev": "fixtures/minor-clean-prev.yml",
+        "connect": null,
+        "exceptions": null
+      },
+      "elapsed_ms": 3.175
+    },
+    "storage_app_major_version_trap": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": true,
+        "connect_audit": false,
+        "manifest": true
+      },
+      "status": "blocked",
+      "exit_code": 2,
+      "summary": {
+        "blockers": 1,
+        "review": 0,
+        "info": 0,
+        "suppressed": 0,
+        "major_version_admin_approval_risk": true,
+        "connect_eos_blocker": false
+      },
+      "scope_diff": {
+        "added": [
+          "storage:app"
+        ],
+        "removed": [],
+        "elevated": [],
+        "unchanged": [
+          "read:jira-work",
+          "write:jira-work"
+        ]
+      },
+      "egress_diff": {
+        "added": [],
+        "removed": []
+      },
+      "content_diff": {
+        "added": []
+      },
+      "hybrid": {
+        "present": false,
+        "modules": []
+      },
+      "connect": null,
+      "findings": [
+        {
+          "rule_id": "STORAGE_APP_ADDED",
+          "severity": "blocker",
+          "title": "storage:app added (major version trap)",
+          "target": "permissions.scopes:storage:app",
+          "message": "storage:app was added to permissions.scopes.",
+          "impact": "Adding a scope is a major version upgrade. Community thread 100552 reported that adding storage:app began requiring site admin approval for upgrades after April 30, 2026; Atlassian replied on May 6, 2026 that it treats this as a bug and said on May 22, 2026 that the issue was resolved. Treat any added scope as an admin approval risk and confirm with forge deploy --verbose before release.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://community.developer.atlassian.com/t/major-version-trap-adding-storage-app-to-your-forge-manifest-requires-admin-approval-for-upgrades-made-after-april-30/100552"
+          ]
+        }
+      ],
+      "suppressed": [],
+      "exceptions": [],
+      "inputs": {
+        "manifest": "fixtures/storage-app-trap-next.yml",
+        "prev": "fixtures/storage-app-trap-prev.yml",
+        "connect": null,
+        "exceptions": null
+      },
+      "elapsed_ms": 3.085
+    },
+    "scope_escalation_and_egress": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": true,
+        "connect_audit": false,
+        "manifest": true
+      },
+      "status": "blocked",
+      "exit_code": 2,
+      "summary": {
+        "blockers": 5,
+        "review": 1,
+        "info": 0,
+        "suppressed": 0,
+        "major_version_admin_approval_risk": true,
+        "connect_eos_blocker": false
+      },
+      "scope_diff": {
+        "added": [
+          "write:jira-work"
+        ],
+        "removed": [
+          "read:jira-work"
+        ],
+        "elevated": [
+          {
+            "from": "read:jira-work",
+            "to": "write:jira-work"
+          }
+        ],
+        "unchanged": [
+          "read:jira-user"
+        ]
+      },
+      "egress_diff": {
+        "added": [
+          {
+            "category": "fetch.backend",
+            "address": "*"
+          },
+          {
+            "category": "fetch.backend",
+            "address": "https://hooks.partner.example.net"
+          }
+        ],
+        "removed": []
+      },
+      "content_diff": {
+        "added": [
+          {
+            "category": "scripts",
+            "option": "unsafe-inline"
+          }
+        ]
+      },
+      "hybrid": {
+        "present": false,
+        "modules": []
+      },
+      "connect": null,
+      "findings": [
+        {
+          "rule_id": "CONTENT_CSP_ADDED",
+          "severity": "blocker",
+          "title": "Content CSP option added",
+          "target": "permissions.content.scripts:unsafe-inline",
+          "message": "Content permission unsafe-inline was added to content.scripts.",
+          "impact": "Adding a content permission CSP option, or swapping one for an option not already listed, is a major version upgrade.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "EGRESS_ADDED",
+          "severity": "blocker",
+          "title": "External permission added",
+          "target": "permissions.external.fetch.backend:*",
+          "message": "External permission * was added to fetch.backend.",
+          "impact": "Adding an external permission CSP option or URL, or swapping one for a URL not already listed, is a major version upgrade that by default waits for site admin approval.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ],
+          "category": "fetch.backend"
+        },
+        {
+          "rule_id": "EGRESS_ADDED",
+          "severity": "blocker",
+          "title": "External permission added",
+          "target": "permissions.external.fetch.backend:https://hooks.partner.example.net",
+          "message": "External permission https://hooks.partner.example.net was added to fetch.backend.",
+          "impact": "Adding an external permission CSP option or URL, or swapping one for a URL not already listed, is a major version upgrade that by default waits for site admin approval.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ],
+          "category": "fetch.backend"
+        },
+        {
+          "rule_id": "EGRESS_WILDCARD_ADDED",
+          "severity": "blocker",
+          "title": "Wildcard external permission added",
+          "target": "permissions.external.fetch.backend:*",
+          "message": "Wildcard external permission * was added to fetch.backend.",
+          "impact": "A generic wildcard '*' allows every domain, which widens egress to any external host.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ],
+          "category": "fetch.backend"
+        },
+        {
+          "rule_id": "SCOPE_ELEVATED",
+          "severity": "blocker",
+          "title": "Scope elevated",
+          "target": "permissions.scopes:read:jira-work->write:jira-work",
+          "message": "Scope elevated from read:jira-work to write:jira-work.",
+          "impact": "Adding a scope or swapping a scope for one not already listed is a major version upgrade, which by default waits for each site admin to approve it.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/"
+          ],
+          "from": "read:jira-work",
+          "to": "write:jira-work"
+        },
+        {
+          "rule_id": "CONTENT_UNSAFE_CSP",
+          "severity": "review",
+          "title": "Unsafe CSP option in content permissions",
+          "target": "permissions.content.scripts:unsafe-inline",
+          "message": "Content permission scripts allows unsafe-inline.",
+          "impact": "unsafe-inline allows inline scripts or styles in Custom UI.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        }
+      ],
+      "suppressed": [],
+      "exceptions": [],
+      "inputs": {
+        "manifest": "fixtures/scope-and-egress-next.yml",
+        "prev": "fixtures/scope-and-egress-prev.yml",
+        "connect": null,
+        "exceptions": null
+      },
+      "elapsed_ms": 10.625
+    },
+    "connect_eos_migration": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": false,
+        "connect_audit": true,
+        "manifest": true
+      },
+      "status": "blocked",
+      "exit_code": 2,
+      "summary": {
+        "blockers": 3,
+        "review": 10,
+        "info": 0,
+        "suppressed": 0,
+        "major_version_admin_approval_risk": false,
+        "connect_eos_blocker": true
+      },
+      "scope_diff": null,
+      "egress_diff": null,
+      "content_diff": null,
+      "hybrid": {
+        "present": true,
+        "modules": [
+          "jira:generalPages:reports-page",
+          "jira:webhooks"
+        ]
+      },
+      "connect": {
+        "key": "acme-connect-reports",
+        "baseUrl": "https://connect.acme-example.com",
+        "modules": [
+          "generalPages:reports-page",
+          "jiraIssueTabPanels:issue-report-tab",
+          "webhooks"
+        ],
+        "unmapped_modules": [
+          "generalPages:reports-page",
+          "webhooks"
+        ],
+        "scopes": [
+          "ACT_AS_USER",
+          "ADMIN",
+          "READ",
+          "WRITE"
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "CONNECT_LICENSING_MISMATCH",
+          "severity": "blocker",
+          "title": "Licensing differs between Connect descriptor and Forge manifest",
+          "target": "app.licensing.enabled",
+          "message": "Connect enableLicensing is true but Forge app.licensing.enabled is false.",
+          "impact": "When registering an existing Connect app on Forge, licensing must stay consistent: a paid Connect app must be replaced by a paid Forge app, and an unpaid Connect app by an unpaid Forge app.",
+          "sources": [
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/limitations-and-differences"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_MODULE_UNMAPPED",
+          "severity": "blocker",
+          "title": "Connect module not migrated to a Forge module",
+          "target": "connectModules.generalPages:reports-page",
+          "message": "Connect module generalPages:reports-page is still declared under connectModules.",
+          "impact": "Connect modules that remain on Connect stop working after Connect retirement, and remaining Connect surface is what triggers Connect end of support messaging (threads 100817 and 103279). Migrate it to a Forge module or record a dated migration plan.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/manifest-reference/",
+            "https://www.atlassian.com/blog/add-ons/connect-retirement",
+            "https://community.developer.atlassian.com/t/new-this-app-might-stop-working-soon-banner-in-all-our-uis/100817",
+            "https://community.developer.atlassian.com/t/atlassian-your-connect-eos-warnings-are-jeopardizing-enterprise-sales-for-real-now/103279"
+          ],
+          "state": "still_connect_module"
+        },
+        {
+          "rule_id": "CONNECT_MODULE_UNMAPPED",
+          "severity": "blocker",
+          "title": "Connect module not migrated to a Forge module",
+          "target": "connectModules.webhooks",
+          "message": "Connect module webhooks is still declared under connectModules.",
+          "impact": "Connect modules that remain on Connect stop working after Connect retirement, and remaining Connect surface is what triggers Connect end of support messaging (threads 100817 and 103279). Migrate it to a Forge module or record a dated migration plan.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/manifest-reference/",
+            "https://www.atlassian.com/blog/add-ons/connect-retirement",
+            "https://community.developer.atlassian.com/t/new-this-app-might-stop-working-soon-banner-in-all-our-uis/100817",
+            "https://community.developer.atlassian.com/t/atlassian-your-connect-eos-warnings-are-jeopardizing-enterprise-sales-for-real-now/103279"
+          ],
+          "state": "still_connect_module"
+        },
+        {
+          "rule_id": "CONNECT_JWT_AUTH",
+          "severity": "review",
+          "title": "Connect JWT authentication and lifecycle callbacks on external host",
+          "target": "connect.authentication.type",
+          "message": "Connect descriptor uses JWT authentication with lifecycle callbacks (disabled, enabled, installed) on external host https://connect.acme-example.com.",
+          "impact": "Connect signs requests to the app with JWT. Forge remote migration hooks use Forge Invocation Tokens (FIT) instead of JWT, so remote endpoints that validate JWT need a FIT validation path. Once registered with Forge, the enabled and disabled Connect lifecycle events are no longer sent.",
+          "sources": [
+            "https://developer.atlassian.com/cloud/jira/platform/connect-app-descriptor/",
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/limitations-and-differences"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_MISSING_MIGRATION_DECLARATION",
+          "severity": "review",
+          "title": "No connectToForgeMigration declaration",
+          "target": "modules.connectToForgeMigration",
+          "message": "No connectToForgeMigration module is declared.",
+          "impact": "Without this declaration admins see the generic Connect end of support warning, with no app specific migration guide link or commitment status.",
+          "sources": [
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/connect-to-forge-migration-module/",
+            "https://community.developer.atlassian.com/t/atlassian-your-connect-eos-warnings-are-jeopardizing-enterprise-sales-for-real-now/103279"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_MODULES_PRESENT",
+          "severity": "review",
+          "title": "Connect modules still declared (hybrid app)",
+          "target": "connectModules",
+          "message": "Manifest still declares 2 Connect module(s): jira:generalPages:reports-page, jira:webhooks.",
+          "impact": "The app is hybrid (Connect on Forge). Connect end of support is January 31, 2027, Connect modules stop working after Connect retirement, and Connect EOS banners shown in app UIs are the subject of community threads 100817 and 103279.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/manifest-reference/",
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/connect-to-forge-migration-module/",
+            "https://www.atlassian.com/blog/add-ons/connect-retirement",
+            "https://community.developer.atlassian.com/t/new-this-app-might-stop-working-soon-banner-in-all-our-uis/100817",
+            "https://community.developer.atlassian.com/t/atlassian-your-connect-eos-warnings-are-jeopardizing-enterprise-sales-for-real-now/103279"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_LEGACY",
+          "severity": "review",
+          "title": "Legacy Connect scope",
+          "target": "connect.scopes:ACT_AS_USER",
+          "message": "Connect scope ACT_AS_USER: Access content using the permissions of the user running the app.",
+          "impact": "This is a legacy Connect scope. Forge uses OAuth 2.0 scopes; legacy Connect scopes may appear in permissions.scopes when inserted by @atlassian/connect-to-forge, and can be listed alongside OAuth 2.0 scopes during incremental adoption. Confirm the Forge OAuth 2.0 scopes your migrated code needs.",
+          "sources": [
+            "https://developer.atlassian.com/cloud/jira/platform/scopes-for-connect-apps/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_LEGACY",
+          "severity": "review",
+          "title": "Legacy Connect scope",
+          "target": "connect.scopes:ADMIN",
+          "message": "Connect scope ADMIN: Administer the Jira site or the entire Confluence instance.",
+          "impact": "This is a legacy Connect scope. Forge uses OAuth 2.0 scopes; legacy Connect scopes may appear in permissions.scopes when inserted by @atlassian/connect-to-forge, and can be listed alongside OAuth 2.0 scopes during incremental adoption. Confirm the Forge OAuth 2.0 scopes your migrated code needs.",
+          "sources": [
+            "https://developer.atlassian.com/cloud/jira/platform/scopes-for-connect-apps/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_LEGACY",
+          "severity": "review",
+          "title": "Legacy Connect scope",
+          "target": "connect.scopes:READ",
+          "message": "Connect scope READ: View, browse and read information.",
+          "impact": "This is a legacy Connect scope. Forge uses OAuth 2.0 scopes; legacy Connect scopes may appear in permissions.scopes when inserted by @atlassian/connect-to-forge, and can be listed alongside OAuth 2.0 scopes during incremental adoption. Confirm the Forge OAuth 2.0 scopes your migrated code needs.",
+          "sources": [
+            "https://developer.atlassian.com/cloud/jira/platform/scopes-for-connect-apps/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_LEGACY",
+          "severity": "review",
+          "title": "Legacy Connect scope",
+          "target": "connect.scopes:WRITE",
+          "message": "Connect scope WRITE: Create or edit content, but not delete.",
+          "impact": "This is a legacy Connect scope. Forge uses OAuth 2.0 scopes; legacy Connect scopes may appear in permissions.scopes when inserted by @atlassian/connect-to-forge, and can be listed alongside OAuth 2.0 scopes during incremental adoption. Confirm the Forge OAuth 2.0 scopes your migrated code needs.",
+          "sources": [
+            "https://developer.atlassian.com/cloud/jira/platform/scopes-for-connect-apps/",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_NOT_DECLARED",
+          "severity": "review",
+          "title": "Connect scope not declared in the Forge manifest",
+          "target": "connect.scopes:ACT_AS_USER",
+          "message": "Connect scope ACT_AS_USER is not declared in the Forge manifest permissions.scopes.",
+          "impact": "The connect-to-forge conversion moves Connect scopes into the manifest. Check that the converted manifest kept every scope the Connect app relies on.",
+          "sources": [
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_NOT_DECLARED",
+          "severity": "review",
+          "title": "Connect scope not declared in the Forge manifest",
+          "target": "connect.scopes:READ",
+          "message": "Connect scope READ is not declared in the Forge manifest permissions.scopes.",
+          "impact": "The connect-to-forge conversion moves Connect scopes into the manifest. Check that the converted manifest kept every scope the Connect app relies on.",
+          "sources": [
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        },
+        {
+          "rule_id": "CONNECT_SCOPE_NOT_DECLARED",
+          "severity": "review",
+          "title": "Connect scope not declared in the Forge manifest",
+          "target": "connect.scopes:WRITE",
+          "message": "Connect scope WRITE is not declared in the Forge manifest permissions.scopes.",
+          "impact": "The connect-to-forge conversion moves Connect scopes into the manifest. Check that the converted manifest kept every scope the Connect app relies on.",
+          "sources": [
+            "https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt",
+            "https://developer.atlassian.com/platform/forge/manifest-reference/permissions/"
+          ]
+        }
+      ],
+      "suppressed": [],
+      "exceptions": [],
+      "inputs": {
+        "manifest": "fixtures/connect-hybrid-manifest.yml",
+        "prev": null,
+        "connect": "fixtures/connect-eos-descriptor.json",
+        "exceptions": null
+      },
+      "elapsed_ms": 9.457
+    },
+    "storage_app_trap_with_valid_exception": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": true,
+        "connect_audit": false,
+        "manifest": true
+      },
+      "status": "clean",
+      "exit_code": 0,
+      "summary": {
+        "blockers": 0,
+        "review": 0,
+        "info": 0,
+        "suppressed": 1,
+        "major_version_admin_approval_risk": false,
+        "connect_eos_blocker": false
+      },
+      "scope_diff": {
+        "added": [
+          "storage:app"
+        ],
+        "removed": [],
+        "elevated": [],
+        "unchanged": [
+          "read:jira-work",
+          "write:jira-work"
+        ]
+      },
+      "egress_diff": {
+        "added": [],
+        "removed": []
+      },
+      "content_diff": {
+        "added": []
+      },
+      "hybrid": {
+        "present": false,
+        "modules": []
+      },
+      "connect": null,
+      "findings": [],
+      "suppressed": [
+        {
+          "rule_id": "STORAGE_APP_ADDED",
+          "severity": "blocker",
+          "title": "storage:app added (major version trap)",
+          "target": "permissions.scopes:storage:app",
+          "message": "storage:app was added to permissions.scopes.",
+          "impact": "Adding a scope is a major version upgrade. Community thread 100552 reported that adding storage:app began requiring site admin approval for upgrades after April 30, 2026; Atlassian replied on May 6, 2026 that it treats this as a bug and said on May 22, 2026 that the issue was resolved. Treat any added scope as an admin approval risk and confirm with forge deploy --verbose before release.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://community.developer.atlassian.com/t/major-version-trap-adding-storage-app-to-your-forge-manifest-requires-admin-approval-for-upgrades-made-after-april-30/100552"
+          ],
+          "suppressed_by": {
+            "approved_by": "release-owner",
+            "until": "2027-01-31",
+            "reason": "Major version bump planned and communicated to customer admins"
+          }
+        }
+      ],
+      "exceptions": [
+        {
+          "index": 0,
+          "rule_id": "STORAGE_APP_ADDED",
+          "target": "permissions.scopes:storage:app",
+          "approved_by": "release-owner",
+          "until": "2027-01-31",
+          "reason": "Major version bump planned and communicated to customer admins",
+          "status": "valid",
+          "matched": 1
+        }
+      ],
+      "inputs": {
+        "manifest": "fixtures/storage-app-trap-next.yml",
+        "prev": "fixtures/storage-app-trap-prev.yml",
+        "connect": null,
+        "exceptions": "fixtures/exceptions-valid.json"
+      },
+      "elapsed_ms": 3.191
+    },
+    "storage_app_trap_with_expired_exception": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "evaluated_on": "2026-12-24",
+      "mode": {
+        "diff": true,
+        "connect_audit": false,
+        "manifest": true
+      },
+      "status": "blocked",
+      "exit_code": 2,
+      "summary": {
+        "blockers": 2,
+        "review": 0,
+        "info": 0,
+        "suppressed": 0,
+        "major_version_admin_approval_risk": true,
+        "connect_eos_blocker": false
+      },
+      "scope_diff": {
+        "added": [
+          "storage:app"
+        ],
+        "removed": [],
+        "elevated": [],
+        "unchanged": [
+          "read:jira-work",
+          "write:jira-work"
+        ]
+      },
+      "egress_diff": {
+        "added": [],
+        "removed": []
+      },
+      "content_diff": {
+        "added": []
+      },
+      "hybrid": {
+        "present": false,
+        "modules": []
+      },
+      "connect": null,
+      "findings": [
+        {
+          "rule_id": "EXCEPTION_EXPIRED",
+          "severity": "blocker",
+          "title": "Exception expired",
+          "target": "exceptions[0]",
+          "message": "exceptions[0] (STORAGE_APP_ADDED) expired on 2026-12-01; today is 2026-12-24",
+          "impact": "Exceptions must carry approved_by and an unexpired until date (YYYY-MM-DD). Invalid or expired exceptions never suppress findings.",
+          "sources": []
+        },
+        {
+          "rule_id": "STORAGE_APP_ADDED",
+          "severity": "blocker",
+          "title": "storage:app added (major version trap)",
+          "target": "permissions.scopes:storage:app",
+          "message": "storage:app was added to permissions.scopes.",
+          "impact": "Adding a scope is a major version upgrade. Community thread 100552 reported that adding storage:app began requiring site admin approval for upgrades after April 30, 2026; Atlassian replied on May 6, 2026 that it treats this as a bug and said on May 22, 2026 that the issue was resolved. Treat any added scope as an admin approval risk and confirm with forge deploy --verbose before release.",
+          "sources": [
+            "https://developer.atlassian.com/platform/forge/versions/",
+            "https://community.developer.atlassian.com/t/major-version-trap-adding-storage-app-to-your-forge-manifest-requires-admin-approval-for-upgrades-made-after-april-30/100552"
+          ]
+        }
+      ],
+      "suppressed": [],
+      "exceptions": [
+        {
+          "index": 0,
+          "rule_id": "STORAGE_APP_ADDED",
+          "target": "permissions.scopes:storage:app",
+          "approved_by": "release-owner",
+          "until": "2026-12-01",
+          "reason": "Expired waiver",
+          "status": "expired",
+          "matched": 0
+        }
+      ],
+      "inputs": {
+        "manifest": "fixtures/storage-app-trap-next.yml",
+        "prev": "fixtures/storage-app-trap-prev.yml",
+        "connect": null,
+        "exceptions": "fixtures/exceptions-expired.json"
+      },
+      "elapsed_ms": 9.403
+    },
+    "malformed_yaml_parse_error": {
+      "tool": "forge-upgrade-gate",
+      "version": "1.0.0",
+      "status": "error",
+      "exit_code": 1,
+      "error": "manifest 'fixtures/malformed.yml': YAML parse error at line 7: expected ',' or ']' in flow sequence",
+      "elapsed_ms": 1.494
+    }
+  }
+}

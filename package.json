@@ -1,0 +1,30 @@
+{
+  "name": "forge-upgrade-gate",
+  "version": "1.0.0",
+  "description": "Deterministic Atlassian Forge manifest upgrade and Connect-to-Forge EOS readiness gate CLI and library (zero dependencies, Node.js >=18).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MikeysMolecules/forge-upgrade-gate.git"
+  },
+  "homepage": "https://github.com/MikeysMolecules/forge-upgrade-gate#readme",
+  "bugs": {
+    "url": "https://github.com/MikeysMolecules/forge-upgrade-gate/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "forge-upgrade-gate": "./bin/forge-upgrade-gate.js"
+  },
+  "exports": {
+    ".": "./src/checker.js",
+    "./yaml": "./src/yaml.js",
+    "./formatter": "./src/formatter.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "verify": "bash scripts/verify_all.sh"
+  }
+}
