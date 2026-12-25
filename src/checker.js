@@ -714,8 +714,12 @@ function sortFindings(list) {
  * @param {string|Date} [opts.now] YYYY-MM-DD used to evaluate exception expiry (default: today UTC)
  * @returns {object} report (without elapsed_ms, which the caller adds)
  */
-export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDescriptor = null, exceptions = null, now } = {}) {
-  if (!connectDescriptor && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
+export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDescriptor, exceptions = null, now } = {}) {
+  // A supplied descriptor (including explicit null) is distinct from an omitted one.
+  // The default used to be null, which made a supplied JSON null look absent and skipped the audit.
+  const connectSupplied = connectDescriptor !== undefined;
+  if (!connectSupplied && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
+  if (connectSupplied && !isObj(connectDescriptor)) throw new GateInputError("Connect descriptor must be a JSON object");
   if (manifest !== null && manifest !== undefined && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
   if (prevManifest !== null && prevManifest !== undefined && !isObj(prevManifest)) throw new GateInputError("previous manifest must be a YAML mapping");
   if (isObj(manifest)) { validateScopes(manifest, "manifest:"); validateEgress(manifest, "manifest:"); }
@@ -734,7 +738,7 @@ export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDesc
     auditRuntime(manifest, findings);
   }
   const hybrid = isObj(manifest) ? auditHybrid(manifest, findings) : { present: false, modules: [] };
-  const connect = connectDescriptor ? auditConnectDescriptor(connectDescriptor, isObj(manifest) ? manifest : null, findings) : null;
+  const connect = connectSupplied ? auditConnectDescriptor(connectDescriptor, isObj(manifest) ? manifest : null, findings) : null;
   const { active, suppressed, exceptionReport } = applyExceptions(findings, exceptions, today);
   const sorted = sortFindings(active);
   const blockers = sorted.filter((f) => f.severity === "blocker");
@@ -743,7 +747,7 @@ export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDesc
     tool: TOOL_NAME,
     version: TOOL_VERSION,
     evaluated_on: today,
-    mode: { diff: isObj(prevManifest), connect_audit: !!connectDescriptor, manifest: isObj(manifest) },
+    mode: { diff: isObj(prevManifest), connect_audit: connectSupplied, manifest: isObj(manifest) },
     status: exit_code === 2 ? "blocked" : sorted.length > 0 ? "review" : "clean",
     exit_code,
     summary: {

@@ -90,9 +90,17 @@ export function run(argv, io = { out: (s) => process.stdout.write(s), err: (s) =
     const now = normalizeNow(opts.now);
     const manifest = opts.manifest ? readYaml(opts.manifest, "manifest") : null;
     const prevManifest = opts.prev ? readYaml(opts.prev, "previous manifest") : null;
-    const connectDescriptor = opts.connect ? readJson(opts.connect, "Connect descriptor") : null;
+    // Track whether --connect was supplied separately from the parsed JSON. A file whose
+    // JSON is null must not be treated as "no Connect descriptor given".
+    const connectSupplied = opts.connect !== undefined;
+    const connectDescriptor = connectSupplied ? readJson(opts.connect, "Connect descriptor") : undefined;
+    if (connectSupplied && (connectDescriptor === null || typeof connectDescriptor !== "object" || Array.isArray(connectDescriptor))) {
+      throw new GateInputError("Connect descriptor must be a JSON object");
+    }
     const exceptions = opts.exceptions ? readJson(opts.exceptions, "exceptions") : null;
-    const report = analyzeForgeUpgrade({ manifest, prevManifest, connectDescriptor, exceptions, now });
+    const report = analyzeForgeUpgrade(connectSupplied
+      ? { manifest, prevManifest, connectDescriptor, exceptions, now }
+      : { manifest, prevManifest, exceptions, now });
     report.inputs = { manifest: opts.manifest ?? null, prev: opts.prev ?? null, connect: opts.connect ?? null, exceptions: opts.exceptions ?? null };
     report.elapsed_ms = Math.round(elapsed() * 1000) / 1000;
     io.out(format(report, fmt));

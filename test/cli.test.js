@@ -210,3 +210,30 @@ test("CLI v1: malformed Connect descriptors exit 1", () => {
   const good = cli("--manifest", fx("connect-hybrid-manifest.yml"), "--connect", fx("connect-eos-descriptor.json"), ...NOW);
   assert.equal(good.code, 2);
 });
+
+test("v1: supplied Connect descriptor that is JSON null exits 1 with or without a manifest", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const nullConnect = path.join(dir, "null.json");
+  writeFileSync(nullConnect, "null");
+  const withManifest = cli("--manifest", fx("minor-clean-next.yml"), "--connect", nullConnect, ...NOW, "--format", "json");
+  assert.equal(withManifest.code, 1);
+  const withManifestJson = JSON.parse(withManifest.out);
+  assert.equal(withManifestJson.exit_code, 1);
+  assert.equal(withManifestJson.status, "error");
+  assert.match(withManifestJson.error, /Connect descriptor must be a JSON object/);
+
+  const alone = cli("--connect", nullConnect, ...NOW, "--format", "json");
+  assert.equal(alone.code, 1);
+  const aloneJson = JSON.parse(alone.out);
+  assert.equal(aloneJson.exit_code, 1);
+  assert.equal(aloneJson.status, "error");
+  assert.match(aloneJson.error, /Connect descriptor must be a JSON object/);
+
+  for (const body of ["[]", '"connect"', "5", "true"]) {
+    const p = path.join(dir, "nonobj.json");
+    writeFileSync(p, body);
+    const r = cli("--manifest", fx("minor-clean-next.yml"), "--connect", p, ...NOW, "--format", "json");
+    assert.equal(r.code, 1, body);
+    assert.match(JSON.parse(r.out).error, /Connect descriptor must be a JSON object/, body);
+  }
+});

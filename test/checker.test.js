@@ -507,3 +507,13 @@ test("v1: legitimate Connect descriptors still audit", () => {
   const legacy = analyzeForgeUpgrade({ manifest: plainManifest, connectDescriptor: { ...connBase, scopes: ["ADMIN"] }, now: NOW });
   assert.ok(ids(legacy).includes("CONNECT_SCOPE_LEGACY"));
 });
+
+test("v1: programmatic null or non-object Connect descriptor fails closed with GateInputError", () => {
+  for (const d of [null, [], "connect", 5, true]) {
+    assert.throws(() => analyzeForgeUpgrade({ manifest: plainManifest, connectDescriptor: d, now: NOW }), GateInputError, JSON.stringify(d));
+    assert.throws(() => analyzeForgeUpgrade({ manifest: null, connectDescriptor: d, now: NOW }), GateInputError, "alone " + JSON.stringify(d));
+  }
+  const omitted = analyzeForgeUpgrade({ manifest: plainManifest, now: NOW });
+  assert.equal(omitted.exit_code, 0);
+  assert.equal(omitted.mode.connect_audit, false);
+});
