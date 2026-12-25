@@ -271,3 +271,55 @@ test("analysis is deterministic for the same inputs", () => {
   const b = analyzeForgeUpgrade({ manifest: yml("scope-and-egress-next.yml"), prevManifest: yml("scope-and-egress-prev.yml"), now: NOW });
   assert.deepEqual(a, b);
 });
+
+// Sanitized Rovo agent / action / workflow validator manifest with multi-line
+// plain descriptions and a folded prompt. Fake app id only.
+const rovoPrev = `modules:
+  rovo:agent:
+    - key: sample-agent
+      name: Sample Gate
+      description: Reviews a release request for a tracked issue and explains the
+        result in plain language for the reviewer.
+      prompt: >
+        You are a sample release assistant.
+        Ask for the issue key if it is missing.
+      actions:
+        - run-check
+  action:
+    - key: run-check
+      name: Run check
+      function: runCheck
+      actionVerb: TRIGGER
+      description: Runs the sample checks and logs the verdict
+        as a comment on the issue.
+  jira:workflowValidator:
+    - key: sample-validator
+      name: Sample release check
+      description: Blocks the transition (for example into Released) unless the
+        release passes every sample check.
+      function: validateRelease
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+`;
+
+test("sanitized Rovo/validator manifest with multi-line scalars: unchanged diff is clean (exit 0)", () => {
+  const r = analyzeForgeUpgrade({ manifest: parseYaml(rovoPrev), prevManifest: parseYaml(rovoPrev), now: NOW });
+  assert.equal(r.exit_code, 0);
+  assert.deepEqual(r.findings, []);
+});
+
+test("sanitized Rovo/validator manifest diff catches storage:app, scope and external permission additions (exit 2)", () => {
+  const next = rovoPrev.replace("    - read:jira-work\n", "    - read:jira-work\n    - write:jira-work\n    - storage:app\n  external:\n    fetch:\n      backend:\n        - address: https://api.example.com\n");
+  const r = analyzeForgeUpgrade({ manifest: parseYaml(next), prevManifest: parseYaml(rovoPrev), now: NOW });
+  assert.equal(r.exit_code, 2);
+  assert.ok(ids(r).includes("STORAGE_APP_ADDED"));
+  assert.ok(ids(r).includes("SCOPE_ADDED"));
+  assert.ok(ids(r).includes("EGRESS_ADDED"));
+  assert.deepEqual(r.scope_diff.added, ["storage:app", "write:jira-work"]);
+  assert.deepEqual(r.egress_diff.added, [{ category: "fetch.backend", address: "https://api.example.com" }]);
+});

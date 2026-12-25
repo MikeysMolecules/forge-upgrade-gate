@@ -176,79 +176,327 @@ function parseFlow(s, lineNo) {
   return result;
 }
 
+const BLOCK_INDICATOR = /^([|>])(?:([1-9])([+-])?|([+-])([1-9])?)?$/;
+
+function isCommentOnly(ln) {
+  return !ln.blank && ln.raw.trim().startsWith("#");
+}
+
+// Comment stripping that tolerates a quoted string left open at end of line
+// (multi-line quoted scalars). Returns { text, open }.
+function stripCommentLoose(s) {
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote === '"') {
+      if (c === "\\") { i++; continue; }
+      if (c === '"') quote = null;
+      continue;
+    }
+    if (quote === "'") {
+      if (c === "'" && s[i + 1] === "'") { i++; continue; }
+      if (c === "'") quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      if (i === 0 || /[\s\[\{,:]/.test(s[i - 1])) quote = c;
+      continue;
+    }
+    if (c === "#" && (i === 0 || /\s/.test(s[i - 1]))) return { text: s.slice(0, i), open: false };
+  }
+  return { text: s, open: quote !== null };
+}
+
+// Fold line pieces of a plain or quoted multi-line scalar.
+// pieces[i] = { text, blank, escaped } ; escaped = break after this piece is an escaped line break.
+function foldPieces(pieces) {
+  let out = pieces.length ? pieces[0].text : "";
+  let i = 0;
+  while (i < pieces.length - 1) {
+    const escaped = pieces[i].escaped;
+    let j = i + 1;
+    let blanks = 0;
+    while (j < pieces.length && pieces[j].blank) { blanks++; j++; }
+    if (j >= pieces.length) {
+      if (!escaped) out += blanks ? "\n".repeat(blanks) : " ";
+      else out += "\n".repeat(blanks);
+      break;
+    }
+    const next = pieces[j].text;
+    if (escaped || blanks > 0) out += "\n".repeat(blanks) + next;
+    else out += " " + next;
+    i = j;
+  }
+  return out;
+}
+
 class Parser {
   constructor(text) {
-    const rawLines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+    const clean = text.replace(/^\uFEFF/, "");
+    const rawLines = clean.split(/\r?\n/);
+    const endsWithBreak = /\n$/.test(clean);
+    if (endsWithBreak) rawLines.pop();
     this.lines = [];
-    let docMarkers = 0;
     rawLines.forEach((raw, idx) => {
       const lineNo = idx + 1;
       const lead = raw.match(/^[ \t]*/)[0];
       if (lead.includes("\t")) throw new YamlParseError("tab characters are not allowed for indentation", lineNo);
-      const body = raw.slice(lead.length);
-      if (/^---\s*$/.test(body) ) { docMarkers++; if (docMarkers > 1) throw new YamlParseError("multiple documents are not supported", lineNo); return; }
-      if (/^\.\.\.\s*$/.test(body)) return;
-      if (body.trim() === "" && !lead) { this.lines.push({ indent: lead.length, text: "", lineNo, blank: true, raw }); return; }
-      const stripped = stripComment(body, lineNo).replace(/\s+$/, "");
-      if (stripped === "") { this.lines.push({ indent: lead.length, text: "", lineNo, blank: true, raw }); return; }
-      this.lines.push({ indent: lead.length, text: stripped, lineNo, blank: false, raw });
+      const hasBreak = idx < rawLines.length - 1 || endsWithBreak;
+      this.lines.push({ raw, indent: lead.length, lineNo, blank: raw.trim() === "", hasBreak });
     });
     this.pos = 0;
+    this.docMarkers = 0;
+  }
+  // Structural text of a line: leading indent and trailing whitespace removed, comment removed.
+  // Throws on an unterminated quoted string unless allowOpen is set.
+  structural(ln, allowOpen = false) {
+    const body = ln.raw.slice(ln.indent);
+    const { text, open } = stripCommentLoose(body);
+    void open;
+    void allowOpen;
+    return text.replace(/\s+$/, "");
   }
   peek() {
-    while (this.pos < this.lines.length && this.lines[this.pos].blank) this.pos++;
-    return this.pos < this.lines.length ? this.lines[this.pos] : null;
-  }
-  blockScalar(indicator, parentIndent, keyLineNo) {
-    const style = indicator[0];
-    const chomp = indicator.includes("-") ? "strip" : indicator.includes("+") ? "keep" : "clip";
-    const collected = [];
-    let blockIndent = null;
     while (this.pos < this.lines.length) {
       const ln = this.lines[this.pos];
-      const rawIndent = (ln.raw.match(/^ */) || [""])[0].length;
-      if (ln.raw.trim() === "") { collected.push(""); this.pos++; continue; }
-      if (rawIndent <= parentIndent) break;
-      if (blockIndent === null) blockIndent = rawIndent;
-      if (rawIndent < blockIndent) break;
-      collected.push(ln.raw.slice(blockIndent));
+      if (ln.blank || isCommentOnly(ln)) { this.pos++; continue; }
+      const body = ln.raw.slice(ln.indent);
+      if (ln.indent === 0 && /^---\s*(#.*)?$/.test(body)) {
+        this.docMarkers++;
+        if (this.docMarkers > 1) throw new YamlParseError("multiple documents are not supported", ln.lineNo);
+        this.pos++;
+        continue;
+      }
+      if (ln.indent === 0 && /^\.\.\.\s*$/.test(body)) { this.pos++; continue; }
+      return ln;
+    }
+    return null;
+  }
+
+  // Plain scalar whose first line is `first` (comment already removed). The first line
+  // has been consumed. Continuation lines must be indented strictly deeper than parentIndent.
+  plainScalar(first, parentIndent, lineNo) {
+    const pieces = [{ text: first.trim(), blank: false, escaped: false }];
+    let continued = false;
+    while (this.pos < this.lines.length) {
+      const ln = this.lines[this.pos];
+      if (ln.blank) { pieces.push({ text: "", blank: true, escaped: false }); this.pos++; continue; }
+      if (ln.indent <= parentIndent) break;
+      if (isCommentOnly(ln)) break;
+      if (ln.indent === 0 && /^(---|\.\.\.)\s*$/.test(ln.raw)) break;
+      const text = this.structural(ln);
+      if (splitKey(text) !== -1 || text.endsWith(":")) {
+        throw new YamlParseError("unexpected indentation", ln.lineNo);
+      }
+      pieces.push({ text, blank: false, escaped: false });
+      continued = true;
       this.pos++;
     }
-    while (collected.length && collected[collected.length - 1] === "") collected.pop();
-    let text;
-    if (style === "|") text = collected.join("\n");
-    else {
-      text = "";
-      for (let k = 0; k < collected.length; k++) {
-        const cur = collected[k];
+    while (pieces.length && pieces[pieces.length - 1].blank) pieces.pop();
+    if (!continued) return parseScalar(first, lineNo);
+    return foldPieces(pieces);
+  }
+
+  // Quoted scalar whose opening quote is at column `col` of line `lineIdx`.
+  // Advances pos past the line holding the closing quote.
+  quotedScalar(lineIdx, col) {
+    const q = this.lines[lineIdx].raw[col];
+    const startLineNo = this.lines[lineIdx].lineNo;
+    const pieces = [];
+    let i = lineIdx;
+    let j = col + 1;
+    let cur = "";
+    let closed = false;
+    let closeLine = -1;
+    let closeCol = -1;
+    let multiline = false;
+    while (i < this.lines.length && !closed) {
+      const raw = this.lines[i].raw;
+      let broke = false;
+      while (j < raw.length) {
+        const c = raw[j];
+        if (q === '"') {
+          if (c === "\\") {
+            const n = raw[j + 1];
+            if (n === undefined) { cur += "\\"; j++; continue; }
+            switch (n) {
+              case "n": cur += "\n"; break;
+              case "t": cur += "\t"; break;
+              case "r": cur += "\r"; break;
+              case "0": cur += "\0"; break;
+              case '"': cur += '"'; break;
+              case "\\": cur += "\\"; break;
+              case "/": cur += "/"; break;
+              case " ": cur += " "; break;
+              case "x": {
+                const h = raw.slice(j + 2, j + 4);
+                if (!/^[0-9a-fA-F]{2}$/.test(h)) throw new YamlParseError("invalid \\x escape in double quoted string", this.lines[i].lineNo);
+                cur += String.fromCharCode(parseInt(h, 16)); j += 2; break;
+              }
+              case "u": {
+                const h = raw.slice(j + 2, j + 6);
+                if (!/^[0-9a-fA-F]{4}$/.test(h)) throw new YamlParseError("invalid \\u escape in double quoted string", this.lines[i].lineNo);
+                cur += String.fromCharCode(parseInt(h, 16)); j += 4; break;
+              }
+              default: throw new YamlParseError(`unsupported escape \\${n} in double quoted string`, this.lines[i].lineNo);
+            }
+            j += 2;
+            continue;
+          }
+          if (c === '"') { closed = true; closeLine = i; closeCol = j; break; }
+          cur += c;
+          j++;
+          continue;
+        }
+        if (c === "'") {
+          if (raw[j + 1] === "'") { cur += "'"; j += 2; continue; }
+          closed = true; closeLine = i; closeCol = j; break;
+        }
+        cur += c;
+        j++;
+      }
+      if (closed) break;
+      // End of physical line inside the quoted scalar.
+      broke = true;
+      void broke;
+      multiline = true;
+      let escaped = false;
+      if (q === '"') {
+        let bs = 0;
+        for (let k = raw.length - 1; k >= 0 && raw[k] === "\\"; k--) bs++;
+        escaped = bs % 2 === 1;
+      }
+      let text = cur;
+      if (escaped) text = cur.slice(0, -1);
+      else text = cur.replace(/[ \t]+$/, "");
+      pieces.push({ text, blank: false, escaped });
+      i++;
+      cur = "";
+      if (i >= this.lines.length) break;
+      // Consume blank lines.
+      while (i < this.lines.length && this.lines[i].raw.trim() === "") {
+        pieces.push({ text: "", blank: true, escaped: false });
+        i++;
+      }
+      if (i >= this.lines.length) break;
+      j = 0;
+      const nr = this.lines[i].raw;
+      while (j < nr.length && (nr[j] === " " || nr[j] === "\t")) j++;
+    }
+    if (!closed) throw new YamlParseError("unterminated quoted string", startLineNo);
+    const tail = this.lines[closeLine].raw.slice(closeCol + 1).trim();
+    if (tail !== "" && !tail.startsWith("#")) throw new YamlParseError(`unexpected text after quoted string: ${tail}`, this.lines[closeLine].lineNo);
+    this.pos = closeLine + 1;
+    if (!multiline) {
+      // Single line: keep exact content (already decoded).
+      return cur;
+    }
+    pieces.push({ text: cur, blank: false, escaped: false });
+    return foldPieces(pieces);
+  }
+
+  blockScalar(indicator, parentIndent) {
+    const m = indicator.match(BLOCK_INDICATOR);
+    const style = m[1];
+    const indentInd = m[2] || m[5] || null;
+    const chompCh = m[3] || m[4] || "";
+    const chomp = chompCh === "-" ? "strip" : chompCh === "+" ? "keep" : "clip";
+    const collected = [];
+    let blockIndent = indentInd ? parentIndent + Number(indentInd) : null;
+    while (this.pos < this.lines.length) {
+      const ln = this.lines[this.pos];
+      if (ln.blank) { collected.push({ blank: true, raw: ln.raw, hasBreak: ln.hasBreak }); this.pos++; continue; }
+      if (ln.indent <= parentIndent) break;
+      if (blockIndent === null) blockIndent = ln.indent;
+      if (ln.indent < blockIndent) throw new YamlParseError("unexpected indentation in block scalar", ln.lineNo);
+      collected.push({ blank: false, text: ln.raw.slice(blockIndent), hasBreak: ln.hasBreak, indent: ln.indent });
+      this.pos++;
+    }
+    // Trailing blank lines.
+    let trail = 0;
+    while (collected.length && collected[collected.length - 1].blank) { collected.pop(); trail++; }
+    const hasContent = collected.some((c) => !c.blank);
+    const lines = collected.map((c) => {
+      if (!c.blank) return c;
+      const extra = blockIndent !== null && c.raw.length > blockIndent ? c.raw.slice(blockIndent) : "";
+      return { blank: extra === "", text: extra, hasBreak: c.hasBreak };
+    });
+    let text = "";
+    if (style === "|") {
+      text = lines.map((c) => c.text).join("\n");
+    } else {
+      for (let k = 0; k < lines.length; k++) {
+        const cur = lines[k].text;
         if (k === 0) { text = cur; continue; }
-        const prev = collected[k - 1];
-        if (cur === "" ) text += "\n";
-        else if (prev === "") text += cur;
+        const prev = lines[k - 1].text;
+        if (cur === "") text += "\n";
+        else if (prev === "") text += (/^\s/.test(cur) ? "\n" : "") + cur;
         else if (/^\s/.test(cur) || /^\s/.test(prev)) text += "\n" + cur;
         else text += " " + cur;
       }
     }
-    if (chomp !== "strip" && collected.length) text += "\n";
-    if (chomp === "keep") { /* trailing blanks already dropped; acceptable for manifests */ }
-    void keyLineNo;
+    const lastHasBreak = collected.length ? collected[collected.length - 1].hasBreak : true;
+    if (!hasContent) {
+      // Only blank lines (or nothing): keep chomping preserves them, others give empty.
+      if (chomp === "keep") {
+        const all = trail + collected.length;
+        return "\n".repeat(Math.max(0, all - (collected.length || trail ? 0 : 0)));
+      }
+      return "";
+    }
+    if (chomp === "strip") return text;
+    if (!lastHasBreak && trail === 0) return text;
+    text += "\n";
+    if (chomp === "keep") text += "\n".repeat(trail);
     return text;
   }
-  parseValueAfterKey(rest, indent, lineNo) {
+
+  // Parse an inline value `rest` that begins on line index `lineIdx` (already consumed,
+  // this.pos points at the next line). parentIndent is the indentation of the owning node.
+  parseInline(rest, parentIndent, lineIdx, lineNo) {
+    if (BLOCK_INDICATOR.test(rest)) return this.blockScalar(rest, parentIndent);
+    if (rest[0] === '"' || rest[0] === "'") {
+      return this.quotedScalar(lineIdx, this.valueStart(lineIdx, rest));
+    }
+    if (rest[0] === "[" || rest[0] === "{") return parseFlow(rest, lineNo);
+    return this.plainScalar(rest, parentIndent, lineNo);
+  }
+  // Column of the opening quote of a quoted mapping value on this line: the first
+  // quote character after the ':' that separates the key from its value.
+  valueStart(lineIdx, rest) {
+    const raw = this.lines[lineIdx].raw;
+    const ln = this.lines[lineIdx];
+    const body = raw.slice(ln.indent);
+    const k = splitKey(stripCommentLoose(body).text.replace(/\s+$/, ""));
+    const from = k === -1 ? ln.indent : ln.indent + k + 1;
+    const at = raw.indexOf(rest[0], from);
+    return at === -1 ? raw.indexOf(rest[0]) : at;
+  }
+
+  parseValueAfterKey(rest, indent, lineIdx, lineNo) {
     if (rest === "") {
       const nxt = this.peek();
-      if (nxt && nxt.indent > indent) return this.parseNode(nxt.indent);
-      if (nxt && nxt.indent === indent && (nxt.text === "-" || nxt.text.startsWith("- "))) return this.parseNode(indent);
+      if (nxt && nxt.indent > indent) {
+        const t = this.structural(nxt, true);
+        const isSeq = t === "-" || t.startsWith("- ");
+        if (!isSeq && splitKey(t) === -1 && !t.endsWith(":") && t[0] !== "[" && t[0] !== "{") {
+          // Nested plain scalar.
+          const idx = this.pos;
+          this.pos++;
+          return this.parseInline(t, indent, idx, nxt.lineNo);
+        }
+        return this.parseNode(nxt.indent);
+      }
+      if (nxt && nxt.indent === indent && (this.structural(nxt, true) === "-" || this.structural(nxt, true).startsWith("- "))) return this.parseNode(indent);
       return null;
     }
-    if (/^[|>][+-]?$/.test(rest)) return this.blockScalar(rest, indent, lineNo);
-    if (rest[0] === "[" || rest[0] === "{") return parseFlow(rest, lineNo);
-    return parseScalar(rest, lineNo);
+    return this.parseInline(rest, indent, lineIdx, lineNo);
   }
   parseNode(indent) {
     const ln = this.peek();
     if (!ln) return null;
-    if (ln.text === "-" || ln.text.startsWith("- ")) return this.parseSeq(indent);
+    const t = this.structural(ln, true);
+    if (t === "-" || t.startsWith("- ")) return this.parseSeq(indent);
     return this.parseMap(indent);
   }
   parseSeq(indent) {
@@ -257,31 +505,35 @@ class Parser {
       const ln = this.peek();
       if (!ln || ln.indent < indent) break;
       if (ln.indent > indent) throw new YamlParseError("unexpected indentation in sequence", ln.lineNo);
-      if (!(ln.text === "-" || ln.text.startsWith("- "))) break;
+      const lt = this.structural(ln, true);
+      if (!(lt === "-" || lt.startsWith("- "))) break;
+      const lineIdx = this.pos;
       this.pos++;
-      const rest = ln.text === "-" ? "" : ln.text.slice(2).trim();
+      const rest = lt === "-" ? "" : lt.slice(2).trim();
       if (rest === "") {
         const nxt = this.peek();
         out.push(nxt && nxt.indent > indent ? this.parseNode(nxt.indent) : null);
         continue;
       }
       const k = splitKey(rest);
-      const isMapStart = k !== -1 && rest[0] !== "[" && rest[0] !== "{";
+      const isMapStart = k !== -1 && rest[0] !== "[" && rest[0] !== "{" && rest[0] !== '"' && rest[0] !== "'";
       if (isMapStart) {
-        // Sequence item that is a map; rewrite as a virtual map line at column indent+2.
-        const col = ln.indent + (ln.text.length - ln.text.slice(1).trimStart().length) + 0;
-        const itemIndent = indent + 2 + (rest.length - rest.trimStart().length) - 0;
-        void col;
-        const virtual = { indent: itemIndent, text: rest, lineNo: ln.lineNo, blank: false, raw: " ".repeat(itemIndent) + rest };
+        const dashCol = ln.indent + 1;
+        let itemIndent = dashCol;
+        while (itemIndent < ln.raw.length && ln.raw[itemIndent] === " ") itemIndent++;
+        const virtual = { indent: itemIndent, text: rest, lineNo: ln.lineNo, blank: false, raw: " ".repeat(itemIndent) + ln.raw.slice(itemIndent), hasBreak: ln.hasBreak };
         this.lines.splice(this.pos, 0, virtual);
         out.push(this.parseMap(itemIndent));
         continue;
       }
       if (rest[0] === "[" || rest[0] === "{") { out.push(parseFlow(rest, ln.lineNo)); continue; }
-      if (/^[|>][+-]?$/.test(rest)) { out.push(this.blockScalar(rest, indent, ln.lineNo)); continue; }
-      out.push(parseScalar(rest, ln.lineNo));
-      const nxt = this.peek();
-      if (nxt && nxt.indent > indent) throw new YamlParseError("unexpected nested content after scalar sequence item", nxt.lineNo);
+      if (BLOCK_INDICATOR.test(rest)) { out.push(this.blockScalar(rest, indent)); continue; }
+      if (rest[0] === '"' || rest[0] === "'") {
+        const start = ln.raw.indexOf(rest[0], ln.indent + 1);
+        out.push(this.quotedScalar(lineIdx, start));
+        continue;
+      }
+      out.push(this.plainScalar(rest, indent, ln.lineNo));
     }
     return out;
   }
@@ -291,16 +543,22 @@ class Parser {
       const ln = this.peek();
       if (!ln || ln.indent < indent) break;
       if (ln.indent > indent) throw new YamlParseError("unexpected indentation", ln.lineNo);
-      if (ln.text === "-" || ln.text.startsWith("- ")) break;
+      const lt = this.structural(ln, true);
+      if (lt === "-" || lt.startsWith("- ")) break;
+      const lineIdx = this.pos;
       this.pos++;
-      const k = splitKey(ln.text);
-      if (k === -1) throw new YamlParseError(`expected 'key: value' mapping entry, got: ${ln.text}`, ln.lineNo);
-      let key = ln.text.slice(0, k).trim();
+      const k = splitKey(lt);
+      if (k === -1) throw new YamlParseError(`expected 'key: value' mapping entry, got: ${lt}`, ln.lineNo);
+      let key = lt.slice(0, k).trim();
       if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) key = String(parseScalar(key, ln.lineNo));
       if (key === "") throw new YamlParseError("empty mapping key", ln.lineNo);
       if (Object.prototype.hasOwnProperty.call(out, key)) throw new YamlParseError(`duplicate key '${key}'`, ln.lineNo);
-      const rest = ln.text.slice(k + 1).trim();
-      out[key] = this.parseValueAfterKey(rest, indent, ln.lineNo);
+      let rest = lt.slice(k + 1).trim();
+      // A value that is only a comment is an empty value.
+      if (rest.startsWith("#")) rest = "";
+      // Unterminated quote on this line is only acceptable if the value itself is a quoted scalar.
+      if (rest !== "" && rest[0] !== '"' && rest[0] !== "'") this.structural(ln);
+      out[key] = this.parseValueAfterKey(rest, indent, lineIdx, ln.lineNo);
     }
     return out;
   }
@@ -311,8 +569,10 @@ export function parseYaml(text) {
   const p = new Parser(text);
   const first = p.peek();
   if (!first) return null;
-  const result = p.parseNode(first.indent);
+  const ft = p.structural(first, true);
+  let result;
+  result = p.parseNode(first.indent);
   const extra = p.peek();
-  if (extra) throw new YamlParseError(`unexpected content: ${extra.text}`, extra.lineNo);
+  if (extra) throw new YamlParseError(`unexpected content: ${extra.text ?? p.structural(extra, true)}`, extra.lineNo);
   return result;
 }
