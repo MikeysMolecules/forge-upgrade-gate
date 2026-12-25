@@ -144,6 +144,44 @@ function egressEntry(e) {
   return null;
 }
 
+// Legitimate Forge external permission object keys. Anything else (for example a
+// capitalized "Address" or "url") is rejected instead of being silently dropped.
+const EGRESS_OBJECT_KEYS = new Set(["address", "remote", "category", "inScopeEUD", "description"]);
+
+function validateEgressList(list, where) {
+  if (list === undefined || list === null) return;
+  const entries = Array.isArray(list) ? list : [list];
+  entries.forEach((e, i) => {
+    const at = Array.isArray(list) ? `${where}[${i}]` : where;
+    if (typeof e === "string") {
+      if (e.trim() === "") throw new GateInputError(`${at} is an empty external permission string`);
+      return;
+    }
+    if (!isObj(e)) throw new GateInputError(`${at} must be an address string or an external permission mapping, got ${describeType(e)}`);
+    const keys = Object.keys(e);
+    if (keys.length === 0) throw new GateInputError(`${at} is an empty mapping, not an external permission`);
+    const unexpected = keys.filter((k) => !EGRESS_OBJECT_KEYS.has(k));
+    if (unexpected.length) throw new GateInputError(`${at} has unexpected key(s): ${unexpected.join(", ")} (expected address or remote, optionally with category, inScopeEUD or description)`);
+    const hasAddress = Object.prototype.hasOwnProperty.call(e, "address");
+    const hasRemote = Object.prototype.hasOwnProperty.call(e, "remote");
+    if (!hasAddress && !hasRemote) throw new GateInputError(`${at} must include address or remote`);
+    if (hasAddress && (typeof e.address !== "string" || e.address.trim() === "")) throw new GateInputError(`${at}.address must be a non-empty string, got ${describeType(e.address)}`);
+    if (hasRemote && (typeof e.remote !== "string" || e.remote.trim() === "")) throw new GateInputError(`${at}.remote must be a non-empty string, got ${describeType(e.remote)}`);
+  });
+}
+
+// Fail closed on external permission entries the gate cannot read, so a malformed
+// entry can never hide an added egress permission and let a major upgrade exit 0.
+function validateEgress(manifest, label) {
+  const ext = manifest?.permissions?.external;
+  if (!isObj(ext)) return;
+  if (isObj(ext.fetch)) {
+    validateEgressList(ext.fetch.backend, `${label} permissions.external.fetch.backend`);
+    validateEgressList(ext.fetch.client, `${label} permissions.external.fetch.client`);
+  }
+  for (const cat of ["images", "scripts", "styles", "fonts", "frames", "media"]) validateEgressList(ext[cat], `${label} permissions.external.${cat}`);
+}
+
 export function extractEgress(manifest) {
   const ext = manifest?.permissions?.external;
   const out = {};
@@ -211,7 +249,9 @@ function privilege(scope) {
 // path, query, fragment and port removed, lowercased. So HTTPS://*.EXAMPLE.COM,
 // https://*/path and https://*.example.com:443/api?x=1 all reduce to a wildcard host.
 export function egressHost(address) {
-  let a = String(address).trim().replace(/^(?:https?|wss?):\/\//i, "");
+  // Scheme removed case-insensitively; a scheme-relative address (//*.example.com/img/*)
+  // has its leading // removed too, so its wildcard host is still detected.
+  let a = String(address).trim().replace(/^(?:(?:https?|wss?):)?\/\//i, "");
   a = a.split(/[/?#]/, 1)[0];
   const at = a.lastIndexOf("@");
   if (at !== -1) a = a.slice(at + 1);
@@ -483,8 +523,33 @@ const CONNECT_SCOPE_NOTES = Object.freeze({
   ACCESS_EMAIL_ADDRESSES: "Get the email addresses of users.",
 });
 
-function auditConnectDescriptor(descriptor, manifest, out) {
+function hasOwnProtoKey(v) {
+  if (v === null || typeof v !== "object") return false;
+  if (!Array.isArray(v) && Object.getOwnPropertyNames(v).includes("__proto__")) return true;
+  return Object.values(v).some((x) => hasOwnProtoKey(x));
+}
+
+// Fail closed on Connect descriptors the gate cannot read. A scopes string, a modules
+// list, null or non-string scope entries, or a "__proto__" key would otherwise be
+// skipped and let the Connect EOS audit exit 0 with scopes or modules missing.
+function validateConnectDescriptor(descriptor) {
   if (!isObj(descriptor)) throw new GateInputError("Connect descriptor must be a JSON object");
+  if (hasOwnProtoKey(descriptor)) throw new GateInputError("Connect descriptor contains a '__proto__' key");
+  const scopes = descriptor.scopes;
+  if (scopes !== undefined && scopes !== null) {
+    if (!Array.isArray(scopes)) throw new GateInputError(`Connect descriptor scopes must be a list, got ${describeType(scopes)}`);
+    scopes.forEach((sc, i) => {
+      if (typeof sc !== "string" || sc.trim() === "") throw new GateInputError(`Connect descriptor scopes[${i}] must be a non-empty scope string, got ${describeType(sc)}`);
+    });
+  }
+  const modules = descriptor.modules;
+  if (modules !== undefined && modules !== null && !isObj(modules)) {
+    throw new GateInputError(`Connect descriptor modules must be a mapping of module type to module list, got ${describeType(modules)}`);
+  }
+}
+
+function auditConnectDescriptor(descriptor, manifest, out) {
+  validateConnectDescriptor(descriptor);
   const result = { key: descriptor.key ?? null, baseUrl: descriptor.baseUrl ?? null, modules: [], unmapped_modules: [], scopes: [] };
   const descModules = moduleEntries(descriptor.modules);
   const { present, entries: cmEntries } = manifest ? connectModulesInfo(manifest) : { present: false, entries: [] };
@@ -653,8 +718,8 @@ export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDesc
   if (!connectDescriptor && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
   if (manifest !== null && manifest !== undefined && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
   if (prevManifest !== null && prevManifest !== undefined && !isObj(prevManifest)) throw new GateInputError("previous manifest must be a YAML mapping");
-  if (isObj(manifest)) validateScopes(manifest, "manifest:");
-  if (isObj(prevManifest)) validateScopes(prevManifest, "previous manifest:");
+  if (isObj(manifest)) { validateScopes(manifest, "manifest:"); validateEgress(manifest, "manifest:"); }
+  if (isObj(prevManifest)) { validateScopes(prevManifest, "previous manifest:"); validateEgress(prevManifest, "previous manifest:"); }
   const today = normalizeNow(now);
   const findings = [];
   let scopeDiff = null; let egressDiff = null; let contentDiff = null;

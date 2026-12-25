@@ -400,3 +400,110 @@ test("hardening: valid scope forms still work (strings, object form, empty list,
   assert.ok(ids(added).includes("STORAGE_APP_ADDED"));
 });
 
+
+// ---------- v1.0.0 edge case regression tests ----------
+
+test("v1: scheme-relative wildcard egress is flagged EGRESS_WILDCARD_ADDED", () => {
+  for (const addr of ["//*.example.com/img/*", "//*/path", "//*.example.com", "//*", "//*.EXAMPLE.COM/a?b=1#c", "//user@*.example.com/x"]) {
+    const r = analyzeForgeUpgrade({ manifest: egressManifest([addr]), prevManifest: egressManifest([]), now: NOW });
+    assert.equal(r.exit_code, 2, addr);
+    assert.ok(ids(r).includes("EGRESS_ADDED"), addr);
+    assert.ok(ids(r).includes("EGRESS_WILDCARD_ADDED"), addr);
+  }
+  const img = (entry) => parseYaml("app:\n  id: x\npermissions:\n  external:\n    images:\n" + (entry ? "      - " + JSON.stringify(entry) + "\n" : ""));
+  const ri = analyzeForgeUpgrade({ manifest: img("//*.example.com/img/*"), prevManifest: img(null), now: NOW });
+  assert.equal(ri.exit_code, 2);
+  assert.ok(ids(ri).includes("EGRESS_WILDCARD_ADDED"));
+  assert.equal(egressHost("//*.example.com/img/*"), "*.example.com");
+  assert.equal(egressHost("//*/path"), "*");
+  assert.equal(isWildcard("//api.example.com/img/*"), false);
+  assert.equal(isWildcard("https://api.example.com//x"), false);
+});
+
+const egressImages = (lines) => parseYaml("app:\n  id: x\npermissions:\n  external:\n    images:\n" + lines);
+const egressPrevPlain = egressManifest([]);
+
+test("v1: capitalized or unexpected egress object keys fail closed with GateInputError", () => {
+  const bad = [
+    '      - Address: https://api.example.com\n',
+    '      - url: https://api.example.com\n',
+    '      - {}\n',
+    '      - address: https://api.example.com\n        Address: https://evil.example.com\n',
+    '      - category: analytics\n',
+    '      - address: 123\n',
+    '      - remote: ""\n',
+    '      - 123\n',
+    '      - null\n',
+    '      - [https://api.example.com]\n',
+    '      - ""\n',
+  ];
+  for (const lines of bad) {
+    const m = egressImages(lines);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: m, prevManifest: egressPrevPlain, now: NOW }), GateInputError, lines);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: m, now: NOW }), GateInputError, "standalone " + lines);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: egressPrevPlain, prevManifest: m, now: NOW }), GateInputError, "prev " + lines);
+  }
+  const badBackend = parseYaml("app:\n  id: x\npermissions:\n  external:\n    fetch:\n      backend:\n        - Address: https://*.example.com\n");
+  assert.throws(() => analyzeForgeUpgrade({ manifest: badBackend, prevManifest: egressPrevPlain, now: NOW }), GateInputError);
+  const badClient = parseYaml("app:\n  id: x\npermissions:\n  external:\n    fetch:\n      client:\n        - url: https://api.example.com\n");
+  assert.throws(() => analyzeForgeUpgrade({ manifest: badClient, prevManifest: egressPrevPlain, now: NOW }), GateInputError);
+});
+
+test("v1: legitimate egress object forms still work", () => {
+  const ok = [
+    '      - address: https://api.example.com\n',
+    '      - address: https://api.example.com\n        category: analytics\n        inScopeEUD: false\n',
+    '      - address: https://api.example.com\n        description: Partner API\n',
+    '      - remote: api-backend\n',
+    '      - remote: api-backend\n        category: analytics\n',
+    '      - https://api.example.com\n',
+    '      - "*.example.com"\n',
+  ];
+  for (const lines of ok) {
+    const r = analyzeForgeUpgrade({ manifest: egressImages(lines), prevManifest: egressPrevPlain, now: NOW });
+    assert.equal(r.exit_code, 2, lines);
+    assert.ok(ids(r).includes("EGRESS_ADDED"), lines);
+  }
+  const single = parseYaml("app:\n  id: x\npermissions:\n  external:\n    images:\n      address: https://api.example.com\n");
+  assert.equal(analyzeForgeUpgrade({ manifest: single, prevManifest: egressPrevPlain, now: NOW }).exit_code, 2);
+  const empty = parseYaml("app:\n  id: x\npermissions:\n  scopes:\n    - read:jira-work\n  external: {}\n");
+  assert.equal(analyzeForgeUpgrade({ manifest: empty, prevManifest: egressPrevPlain, now: NOW }).exit_code, 0);
+});
+
+const plainManifest = { app: { id: "x" } };
+const connBase = { key: "fake", baseUrl: "https://app.example.com", authentication: { type: "jwt" } };
+
+test("v1: malformed Connect descriptors fail closed with GateInputError", () => {
+  const bad = [
+    { ...connBase, scopes: "ADMIN", modules: {} },
+    { ...connBase, scopes: ["READ"], modules: [{ webhooks: {} }] },
+    JSON.parse('{"key":"fake","baseUrl":"https://app.example.com","__proto__":{"scopes":["ADMIN"]},"authentication":{"type":"jwt"}}'),
+    JSON.parse('{"key":"fake","modules":{"webhooks":[{"__proto__":{"x":1}}]},"authentication":{"type":"jwt"}}'),
+    { ...connBase, scopes: [null, {}], authentication: { type: "none" } },
+    { ...connBase, scopes: ["READ", null] },
+    { ...connBase, scopes: ["READ", 5] },
+    { ...connBase, scopes: ["READ", ""] },
+    { ...connBase, scopes: { READ: true } },
+    { ...connBase, modules: "webhooks" },
+  ];
+  for (const d of bad) {
+    assert.throws(() => analyzeForgeUpgrade({ manifest: plainManifest, connectDescriptor: d, now: NOW }), GateInputError, JSON.stringify(d));
+    assert.throws(() => analyzeForgeUpgrade({ manifest: null, connectDescriptor: d, now: NOW }), GateInputError, "alone " + JSON.stringify(d));
+  }
+});
+
+test("v1: legitimate Connect descriptors still audit", () => {
+  const ok = [
+    { ...connBase, scopes: ["READ", "WRITE"], modules: {} },
+    { ...connBase, scopes: ["READ"], authentication: { type: "none" } },
+    { ...connBase },
+    { ...connBase, scopes: null, modules: null },
+    { ...connBase, scopes: [], modules: { webhooks: [{ event: "jira:issue_updated", url: "/w" }] } },
+  ];
+  for (const d of ok) {
+    const r = analyzeForgeUpgrade({ manifest: plainManifest, connectDescriptor: d, now: NOW });
+    assert.ok(r.exit_code === 0 || r.exit_code === 2, JSON.stringify(d));
+  }
+  const legacy = analyzeForgeUpgrade({ manifest: plainManifest, connectDescriptor: { ...connBase, scopes: ["ADMIN"] }, now: NOW });
+  assert.ok(ids(legacy).includes("CONNECT_SCOPE_LEGACY"));
+});

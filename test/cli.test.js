@@ -170,3 +170,43 @@ test("CLI hardening: uppercase and path wildcards raise EGRESS_WILDCARD_ADDED", 
   }
 });
 
+
+// ---------- v1.0.0 edge case regression tests ----------
+test("CLI v1: scheme-relative wildcard raises EGRESS_WILDCARD_ADDED", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const mk = (name, entry) => {
+    const p = path.join(dir, name);
+    writeFileSync(p, "app:\n  id: ari:cloud:ecosystem::app/test\npermissions:\n  scopes:\n    - read:jira-work\n" + (entry ? "  external:\n    images:\n      - " + JSON.stringify(entry) + "\n" : ""));
+    return p;
+  };
+  const prev = mk("prev.yml", null);
+  for (const [i, addr] of ["//*.example.com/img/*", "//*/path"].entries()) {
+    const r = cli(mk("s" + i + ".yml", addr), "--prev", prev, ...NOW, "--format", "json");
+    assert.equal(r.code, 2, addr);
+    assert.ok(JSON.parse(r.out).findings.some((f) => f.rule_id === "EGRESS_WILDCARD_ADDED"), addr);
+  }
+  const bad = path.join(dir, "addr.yml");
+  writeFileSync(bad, "app:\n  id: x\npermissions:\n  external:\n    images:\n      - Address: https://api.example.com\n");
+  const rb = cli(bad, "--prev", prev, ...NOW, "--format", "json");
+  assert.equal(rb.code, 1);
+  assert.match(JSON.parse(rb.out).error, /unexpected key/);
+});
+
+test("CLI v1: malformed Connect descriptors exit 1", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const cases = [
+    '{"key":"fake","baseUrl":"https://app.example.com","scopes":"ADMIN","modules":{},"authentication":{"type":"jwt"}}',
+    '{"key":"fake","baseUrl":"https://app.example.com","scopes":["READ"],"modules":[{"webhooks":{}}],"authentication":{"type":"jwt"}}',
+    '{"key":"fake","baseUrl":"https://app.example.com","__proto__":{"scopes":["ADMIN"]},"authentication":{"type":"jwt"}}',
+    '{"key":"fake","baseUrl":"https://app.example.com","scopes":[null,{}],"authentication":{"type":"none"}}',
+  ];
+  cases.forEach((c, i) => {
+    const p = path.join(dir, "c" + i + ".json");
+    writeFileSync(p, c);
+    const r = cli("--manifest", fx("minor-clean-next.yml"), "--connect", p, ...NOW, "--format", "json");
+    assert.equal(r.code, 1, c);
+    assert.equal(JSON.parse(r.out).exit_code, 1, c);
+  });
+  const good = cli("--manifest", fx("connect-hybrid-manifest.yml"), "--connect", fx("connect-eos-descriptor.json"), ...NOW);
+  assert.equal(good.code, 2);
+});
