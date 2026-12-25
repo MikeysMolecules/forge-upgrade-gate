@@ -1,5 +1,15 @@
 # Forge Upgrade & Manifest Readiness Gate
 
+When a developer or AI coding bot edits an Atlassian Forge `manifest.yml` or migrates a Connect app, one small change can silently force a major version bump that freezes auto-updates until every customer's IT admin manually clicks approve, or leave deprecated Connect modules that flash "This app might stop working soon" warnings across customer UIs. `forge-upgrade-gate` catches those upgrade traps before you deploy.
+
+## Give This to Your AI Coding Bot
+
+Paste this prompt into Grok Bot, Cursor, Claude Code, Codex, or any coding agent:
+
+```text
+Clone https://github.com/MikeysMolecules/forge-upgrade-gate and run forge-upgrade-gate against my Forge manifest.yml, diffed against my previously deployed manifest, plus my atlassian-connect.json if I have one, before every release or deploy, and stop if it exits 2.
+```
+
 CLI and reusable Node.js ESM module. It reads an Atlassian Forge `manifest.yml` (optionally diffed against the previously deployed manifest, and optionally checked against a Connect `atlassian-connect.json`) and reports, before release:
 
 - changes that Atlassian documents as **major version upgrades**, which by default wait for each site admin to approve them,
