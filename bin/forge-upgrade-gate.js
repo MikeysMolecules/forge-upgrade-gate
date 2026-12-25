@@ -24,12 +24,21 @@ Exit codes: 0 clean or review only, 2 major version / admin approval risk or Con
 
 class UsageError extends Error {}
 
+const SINGLE_VALUE_OPTIONS = new Set(["--manifest", "--prev", "--connect", "--exceptions", "--format", "--now"]);
+
 function parseArgs(argv) {
   const opts = { format: "text" };
   const positional = [];
+  const seen = new Set();
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const need = (name) => { if (i + 1 >= argv.length) throw new UsageError(`${name} needs a value`); return argv[++i]; };
+    // Fail closed on a repeated single value option: silently keeping one value could let a
+    // second --manifest hide the file that was meant to be checked.
+    if (SINGLE_VALUE_OPTIONS.has(a)) {
+      if (seen.has(a)) throw new UsageError(`${a} was given more than once; provide it only once`);
+      seen.add(a);
+    }
     if (a === "--help" || a === "-h") opts.help = true;
     else if (a === "--version") opts.version = true;
     else if (a === "--manifest") opts.manifest = need(a);
@@ -43,7 +52,7 @@ function parseArgs(argv) {
   }
   if (positional.length > 1) throw new UsageError("only one positional manifest path is allowed");
   if (positional.length === 1) {
-    if (opts.manifest && opts.manifest !== positional[0]) throw new UsageError("manifest given both positionally and with --manifest");
+    if (seen.has("--manifest")) throw new UsageError("manifest given both positionally and with --manifest; provide it only once");
     opts.manifest = positional[0];
   }
   if (!["text", "md", "json"].includes(opts.format)) throw new UsageError(`--format must be text, md, or json (got ${opts.format})`);

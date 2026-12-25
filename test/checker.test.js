@@ -323,3 +323,80 @@ test("sanitized Rovo/validator manifest diff catches storage:app, scope and exte
   assert.deepEqual(r.scope_diff.added, ["storage:app", "write:jira-work"]);
   assert.deepEqual(r.egress_diff.added, [{ category: "fetch.backend", address: "https://api.example.com" }]);
 });
+
+// ---------- hardening v2 regression tests ----------
+import { isWildcard, egressHost } from "../src/checker.js";
+
+const egressManifest = (entries) => parseYaml(`app:
+  id: ari:cloud:ecosystem::app/test
+  runtime:
+    name: nodejs22.x
+permissions:
+  scopes:
+    - read:jira-work
+  external:
+    fetch:
+      backend:
+${entries.map((e) => "        - " + JSON.stringify(e)).join("\n")}
+`);
+const scopeManifest = (scopeLines) => parseYaml(`app:
+  id: ari:cloud:ecosystem::app/test
+  runtime:
+    name: nodejs22.x
+permissions:
+  scopes:
+${scopeLines}
+`);
+const prevPlain = scopeManifest("    - read:jira-work");
+
+test("hardening: uppercase wildcard scheme is flagged EGRESS_WILDCARD_ADDED", () => {
+  for (const addr of ["HTTPS://*.EXAMPLE.COM", "Https://*", "WSS://*.Example.com", "HTTPS://*.EXAMPLE.COM/"]) {
+    const r = analyzeForgeUpgrade({ manifest: egressManifest([addr]), prevManifest: egressManifest([]), now: NOW });
+    assert.equal(r.exit_code, 2, addr);
+    assert.ok(ids(r).includes("EGRESS_WILDCARD_ADDED"), addr);
+  }
+});
+
+test("hardening: wildcard with path, query, fragment, port or userinfo is flagged EGRESS_WILDCARD_ADDED", () => {
+  for (const addr of ["https://*/path", "https://*.example.com/api/*", "HTTPS://*/a/b?x=1#frag", "https://*.example.com:443", "https://*:8443/path", "https://user@*.example.com/x", "*.example.com/path", "https://example.*"]) {
+    const r = analyzeForgeUpgrade({ manifest: egressManifest([addr]), prevManifest: egressManifest([]), now: NOW });
+    assert.equal(r.exit_code, 2, addr);
+    assert.ok(ids(r).includes("EGRESS_WILDCARD_ADDED"), addr);
+  }
+  assert.equal(egressHost("HTTPS://*.EXAMPLE.COM/api?x=1"), "*.example.com");
+  assert.equal(isWildcard("https://api.example.com/path/*"), false);
+  assert.equal(isWildcard("https://api.example.com"), false);
+});
+
+test("hardening: non-string or non-mapping scope entries fail closed with GateInputError", () => {
+  const bad = ["    - 123", "    - true", "    - false", "    - null", "    -", "    - [read:jira-work]", "    - {}", "    - 1.5"];
+  for (const line of bad) {
+    const m = scopeManifest("    - read:jira-work\n" + line);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: m, prevManifest: prevPlain, now: NOW }), GateInputError, line);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: m, now: NOW }), GateInputError, "standalone " + line);
+    assert.throws(() => analyzeForgeUpgrade({ manifest: prevPlain, prevManifest: m, now: NOW }), GateInputError, "prev " + line);
+  }
+  for (const whole of [" 123", " true", " read:jira-work"]) {
+    const m = parseYaml("app:\n  id: x\npermissions:\n  scopes:" + whole + "\n");
+    assert.throws(() => analyzeForgeUpgrade({ manifest: m, now: NOW }), GateInputError, "scalar scopes " + whole);
+  }
+});
+
+test("hardening: valid scope forms still work (strings, object form, empty list, null scopes)", () => {
+  const ok = [
+    scopeManifest("    - read:jira-work\n    - storage:app"),
+    scopeManifest("    - read:jira-work\n    - storage:app:\n        allowImpersonation: true"),
+    parseYaml("app:\n  id: x\npermissions:\n  scopes: []\n"),
+    parseYaml("app:\n  id: x\npermissions:\n  scopes:\n    read:jira-work: null\n    storage:app:\n      allowImpersonation: true\n"),
+    parseYaml("app:\n  id: x\npermissions:\n  scopes: ~\n"),
+    parseYaml("app:\n  id: x\npermissions: {}\n"),
+  ];
+  for (const m of ok) {
+    const r = analyzeForgeUpgrade({ manifest: m, prevManifest: prevPlain, now: NOW });
+    assert.ok(r.exit_code === 0 || r.exit_code === 2);
+  }
+  const added = analyzeForgeUpgrade({ manifest: ok[1], prevManifest: prevPlain, now: NOW });
+  assert.equal(added.exit_code, 2);
+  assert.ok(ids(added).includes("STORAGE_APP_ADDED"));
+});
+

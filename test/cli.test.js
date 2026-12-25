@@ -120,3 +120,53 @@ test("CLI --help exits 0", () => {
   assert.equal(r.code, 0);
   assert.match(r.out, /Usage: forge-upgrade-gate/);
 });
+
+// ---------- hardening v2 regression tests ----------
+test("CLI hardening: duplicate single value flags exit 1", () => {
+  const clean = fx("minor-clean-next.yml");
+  const trap = fx("storage-app-trap-next.yml");
+  const prev = fx("storage-app-trap-prev.yml");
+  const cases = [
+    ["--manifest", trap, "--manifest", clean, "--prev", prev],
+    ["--manifest", clean, "--manifest", clean],
+    ["--manifest", clean, "--prev", prev, "--prev", prev],
+    ["--connect", fx("connect-eos-descriptor.json"), "--connect", fx("connect-eos-descriptor.json")],
+    ["--manifest", clean, "--exceptions", fx("exceptions-valid.json"), "--exceptions", fx("exceptions-valid.json")],
+    ["--manifest", clean, "--format", "json", "--format", "text"],
+    ["--manifest", clean, "--now", "2026-12-24", "--now", "2026-12-24"],
+    [trap, "--manifest", clean, "--prev", prev],
+    [clean, "--manifest", clean],
+    ["--manifest", clean, trap],
+  ];
+  for (const args of cases) {
+    const r = cli(...args, "--format", "json");
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.out + r.err, /more than once|only once/, args.join(" "));
+    assert.doesNotMatch(r.out, /Status: CLEAN/);
+  }
+});
+
+test("CLI hardening: numeric scope entry exits 1 instead of silently passing", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const bad = path.join(dir, "numscope.yml");
+  writeFileSync(bad, "app:\n  id: ari:cloud:ecosystem::app/test\npermissions:\n  scopes:\n    - read:jira-work\n    - 123\n");
+  const r = cli("--manifest", bad, "--prev", fx("minor-clean-prev.yml"), ...NOW, "--format", "json");
+  assert.equal(r.code, 1);
+  assert.match(JSON.parse(r.out).error, /permissions\.scopes\[1\]/);
+});
+
+test("CLI hardening: uppercase and path wildcards raise EGRESS_WILDCARD_ADDED", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fug-"));
+  const mk = (name, entry) => {
+    const p = path.join(dir, name);
+    writeFileSync(p, "app:\n  id: ari:cloud:ecosystem::app/test\npermissions:\n  scopes:\n    - read:jira-work\n" + (entry ? "  external:\n    fetch:\n      backend:\n        - " + JSON.stringify(entry) + "\n" : ""));
+    return p;
+  };
+  const prev = mk("prev.yml", null);
+  for (const [i, addr] of ["HTTPS://*.EXAMPLE.COM", "https://*/path", "https://*.example.com/api/*"].entries()) {
+    const r = cli(mk("n" + i + ".yml", addr), "--prev", prev, ...NOW, "--format", "json");
+    assert.equal(r.code, 2, addr);
+    assert.ok(JSON.parse(r.out).findings.some((f) => f.rule_id === "EGRESS_WILDCARD_ADDED"), addr);
+  }
+});
+

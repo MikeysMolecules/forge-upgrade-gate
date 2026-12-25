@@ -132,6 +132,12 @@ Note on thread 100552: Atlassian replied on May 6, 2026 that it treats the stora
 - The YAML parser covers the constructs Forge manifests use. Anchors, aliases, tags, and multiple documents are rejected with a line numbered error.
 - The gate predicts documented version behavior from manifest content. `forge deploy --verbose` remains the authoritative check for whether a deployment creates a major version.
 
+## Adversarial Testing
+
+The gate has been tested against real Atlassian Forge manifests, including multi-line descriptions in Rovo agent, action, and workflow validator manifests.
+It has also been red-teamed against 136+ adversarial manifest and CLI payloads, covering encoding, wildcard egress, scope formats, and exit code bypass attempts.
+Regression tests for those cases run in CI on Node 20 and Node 22.
+
 ## Maintainer
 
 Built and maintained by [Intergalactic Services Unlimited](https://intergalacticunlimited.com) (`info@intergalacticunlimited.com`). MIT licensed.

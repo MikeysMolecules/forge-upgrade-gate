@@ -88,6 +88,39 @@ export class GateInputError extends Error {
 
 // ---------- manifest extraction ----------
 
+function describeType(v) {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "a list";
+  if (typeof v === "object") return "a mapping";
+  return `a ${typeof v} (${JSON.stringify(v)})`;
+}
+
+// Fail closed on scope entries the gate cannot read. Silently dropping them could hide
+// an added scope (for example a numeric or boolean entry) and let a major upgrade exit 0.
+function validateScopes(manifest, label) {
+  const perms = manifest?.permissions;
+  if (perms === undefined || perms === null) return;
+  if (!isObj(perms)) throw new GateInputError(`${label} permissions must be a mapping (got ${describeType(perms)})`);
+  const scopes = perms.scopes;
+  if (scopes === undefined || scopes === null) return;
+  if (Array.isArray(scopes)) {
+    scopes.forEach((s, i) => {
+      if (typeof s === "string") {
+        if (s.trim() === "") throw new GateInputError(`${label} permissions.scopes[${i}] is an empty scope string`);
+        return;
+      }
+      if (isObj(s)) {
+        if (Object.keys(s).length === 0) throw new GateInputError(`${label} permissions.scopes[${i}] is an empty mapping, not a scope`);
+        return;
+      }
+      throw new GateInputError(`${label} permissions.scopes[${i}] must be a scope string or a scope mapping, got ${describeType(s)}`);
+    });
+    return;
+  }
+  if (isObj(scopes)) return;
+  throw new GateInputError(`${label} permissions.scopes must be a list or a mapping, got ${describeType(scopes)}`);
+}
+
 export function extractScopes(manifest) {
   const scopes = manifest?.permissions?.scopes;
   const out = new Map(); // name -> { allowImpersonation }
@@ -174,9 +207,21 @@ function privilege(scope) {
   return { level: m[1], rank: { read: 1, write: 2, manage: 3, delete: 3, admin: 4 }[m[1]], rest: scope.slice(m[0].length) };
 }
 
+// Host part of an egress address: scheme removed case-insensitively, then userinfo,
+// path, query, fragment and port removed, lowercased. So HTTPS://*.EXAMPLE.COM,
+// https://*/path and https://*.example.com:443/api?x=1 all reduce to a wildcard host.
+export function egressHost(address) {
+  let a = String(address).trim().replace(/^(?:https?|wss?):\/\//i, "");
+  a = a.split(/[/?#]/, 1)[0];
+  const at = a.lastIndexOf("@");
+  if (at !== -1) a = a.slice(at + 1);
+  a = a.replace(/:\d*$/, "");
+  return a.toLowerCase();
+}
+
 export function isWildcard(address) {
-  const a = String(address).replace(/^(https?|wss?):\/\//, "");
-  return a === "*" || a.startsWith("*.");
+  const a = egressHost(address);
+  return a === "*" || a.startsWith("*.") || a.includes("*");
 }
 
 // ---------- findings ----------
@@ -272,7 +317,7 @@ function diffEgress(prev, next, out) {
       if (isWildcard(x)) {
         out.push(finding("EGRESS_WILDCARD_ADDED", `permissions.external.${cat}:${x}`,
           `Wildcard external permission ${x} was added to ${cat}.`,
-          x.replace(/^(https?|wss?):\/\//, "") === "*" ? "A generic wildcard '*' allows every domain, which widens egress to any external host." : "A wildcard domain allows all nested subdomains, which widens egress.",
+          egressHost(x) === "*" ? "A generic wildcard '*' allows every domain, which widens egress to any external host." : "A wildcard domain allows all nested subdomains, which widens egress.",
           [SOURCES.PERMISSIONS], { category: cat }));
       }
     }
@@ -608,6 +653,8 @@ export function analyzeForgeUpgrade({ manifest, prevManifest = null, connectDesc
   if (!connectDescriptor && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
   if (manifest !== null && manifest !== undefined && !isObj(manifest)) throw new GateInputError("manifest must be a YAML mapping");
   if (prevManifest !== null && prevManifest !== undefined && !isObj(prevManifest)) throw new GateInputError("previous manifest must be a YAML mapping");
+  if (isObj(manifest)) validateScopes(manifest, "manifest:");
+  if (isObj(prevManifest)) validateScopes(prevManifest, "previous manifest:");
   const today = normalizeNow(now);
   const findings = [];
   let scopeDiff = null; let egressDiff = null; let contentDiff = null;
